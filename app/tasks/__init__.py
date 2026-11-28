@@ -1,5 +1,6 @@
 """Tasks blueprint package."""
 
+# pyrefly: ignore[missing-import]
 from flask import Blueprint
 
 # Blueprint instance
