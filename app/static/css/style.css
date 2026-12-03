@@ -424,6 +424,175 @@ body {
 }
 
 /* ==============================
+   SUBTASKS AND TASK PROGRESS
+================================ */
+
+.task-row.task-item {
+    align-items: flex-start;
+}
+
+.task-content {
+    flex: 1;
+    min-width: 0;
+}
+
+.task-topline {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+}
+
+.task-topline .task-info {
+    flex: 1 1 220px;
+}
+
+.task-controls {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 7px;
+}
+
+.task-controls form,
+.subtask-row form {
+    margin: 0;
+}
+
+.subtask-progress {
+    margin: 14px 0 8px;
+}
+
+.subtask-progress-labels {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+    font-size: 11px;
+}
+
+.subtask-progress-labels strong {
+    color: var(--primary);
+}
+
+.subtask-progress-track {
+    height: 7px;
+    overflow: hidden;
+    border-radius: 99px;
+    background: var(--soft);
+}
+
+.subtask-progress-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--primary);
+    transition: width .2s ease;
+}
+
+.subtask-empty {
+    margin: 12px 0 8px;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.subtask-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 39px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+}
+
+.subtask-check {
+    width: 19px;
+    height: 19px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #aaa5bf;
+    border-radius: 6px;
+    background: transparent;
+    color: white;
+    cursor: pointer;
+}
+
+.subtask-check.checked {
+    border-color: var(--primary);
+    background: var(--primary);
+}
+
+.subtask-title {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.subtask-row.is-done .subtask-title {
+    color: var(--muted);
+    text-decoration: line-through;
+}
+
+.subtask-delete {
+    min-height: 30px;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.subtask-delete:hover,
+.subtask-delete:focus-visible {
+    background: #fff0ef;
+    color: #d65353;
+}
+
+.subtask-add-form {
+    display: flex;
+    gap: 8px;
+    margin-top: 9px;
+}
+
+.subtask-add-form input {
+    flex: 1;
+    min-width: 0;
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 12px;
+}
+
+.subtask-add-button {
+    padding: 0 11px;
+    border: 1px solid #dedafc;
+    border-radius: 8px;
+    background: var(--soft);
+    color: var(--primary);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* ==============================
    PRIORITY AND STATUS
 ================================ */
 
@@ -945,6 +1114,32 @@ body {
     .task-row {
         gap: 8px;
         flex-wrap: wrap;
+    }
+
+    .task-row.task-item {
+        align-items: flex-start;
+    }
+
+    .task-item .task-content {
+        flex-basis: calc(100% - 45px);
+    }
+
+    .task-item .task-info {
+        flex-basis: auto;
+    }
+
+    .task-topline {
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .task-controls {
+        justify-content: flex-start;
+    }
+
+    .task-item .priority,
+    .task-item .status {
+        margin-left: 0;
     }
 
     .task-info {
@@ -2142,11 +2337,13 @@ body {
 
 /* TASK MODALS */
 
+#taskModal,
 #addTaskModal,
 #editTaskModal {
     display: none;
 }
 
+#taskModal.open,
 #addTaskModal.open,
 #editTaskModal.open {
     display: flex;
@@ -2190,11 +2387,13 @@ body {
 }
 
 /* TASK MODAL VISIBILITY */
+#taskModal,
 #addTaskModal,
 #editTaskModal {
     display: none;
 }
 
+#taskModal.open,
 #addTaskModal.open,
 #editTaskModal.open {
     display: flex;
@@ -2212,3 +2411,10 @@ body {
 .task-action-menu.open .task-action-dropdown {
     display: block;
 }
+
+/* ```[cite: 1,
+2] */
+/* ### Summary of Additions Made to `rcss_2.txt`
+* **Task Item Layout & Subtasks:** Added `.task-row.task-item`, `.task-content`, `.task-topline`, `.task-controls`, `.subtask-progress*`, `.subtask-row`, `.subtask-check`, `.subtask-title`, `.subtask-delete`, `.subtask-add-form`, `.subtask-add-button`, and `.sr-only` so the subtask progress bar, checklist items, and inline add-subtask bar render properly in both light and dark modes[cite: 1].
+* **Mobile Responsiveness:** Added the `@media (max-width: 700px)` adjustments for `.task-row.task-item`, `.task-item .task-content`, `.task-topline`, and `.task-controls` so task badges and controls stack cleanly on small screens[cite: 1].
+* **Modal ID Support:** Included `#taskModal` and `#taskModal.open` alongside `#addTaskModal` and `#editTaskModal` so the Create Task modal opens reliably[cite: 2]. */

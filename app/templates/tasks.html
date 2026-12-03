@@ -45,78 +45,7 @@
     </div>
 
     <div id="taskList">
-
-        {% for task in tasks %}
-
-        <article class="task-row task-item" data-status="{{ task.status|lower }}"
-            data-priority="{{ task.priority|lower }}" data-overdue="{{ 'yes' if is_overdue(task) else 'no' }}"
-            data-search="{{ (task.title ~ ' ' ~ (task.description or ''))|lower|e }}">
-
-            <!-- COMPLETE TASK -->
-            <button type="button" class="task-check {% if task.status == 'completed' %}checked{% endif %}"
-                data-id="{{ task.id }}" data-status="{{ task.status }}" onclick="toggleTaskStatus(this)"
-                title="Toggle completion">
-                {% if task.status == 'completed' %}✓{% endif %}
-            </button>
-
-            <!-- TASK INFORMATION -->
-            <div class="task-info">
-                <strong>{{ task.title }}</strong>
-
-                <small>
-                    {{ task.description or 'No description' }}
-                    {% if task.due_date %}
-                    · Due {{ task.due_date }}
-                    {% endif %}
-                </small>
-            </div>
-
-            <!-- OVERDUE STATUS -->
-            {% if is_overdue(task) %}
-            <span class="status overdue">Overdue</span>
-            {% endif %}
-
-            <!-- PRIORITY -->
-            <span class="priority {{ task.priority|lower }}">
-                {{ task.priority|title }}
-            </span>
-
-            <!-- TASK STATUS -->
-            <span class="status {{ task.status|lower|replace('_', '-') }}">
-                {{ task.status|replace('_', ' ')|title }}
-            </span>
-
-            <!-- EDIT TASK -->
-            <button type="button" class="icon-button edit-task-button" title="Edit task" aria-label="Edit task"
-                data-id="{{ task.id }}" data-title="{{ task.title|e }}"
-                data-description="{{ task.description|default('', true)|e }}" data-status="{{ task.status|lower }}"
-                data-priority="{{ task.priority|lower }}" data-due-date="{{ task.due_date|default('', true)|e }}">
-                ✎
-            </button>
-
-            <!-- DELETE TASK -->
-            <button type="button" class="delete-button" title="Delete task" aria-label="Delete task"
-                data-id="{{ task.id }}" onclick="deleteTaskItem(this)">
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M3 6h18"></path>
-                    <path d="M8 6V4h8v2"></path>
-                    <path d="M19 6l-1 14H6L5 6"></path>
-                    <path d="M10 11v6"></path>
-                    <path d="M14 11v6"></path>
-                </svg>
-            </button>
-
-        </article>
-
-        {% else %}
-
-        <p class="empty-state">
-            No tasks yet. Add your first task.
-        </p>
-
-        {% endfor %}
-
+        <p class="empty-state" id="loadingState">Loading tasks...</p>
     </div>
 
     <p id="noResults" class="empty-state hidden">
@@ -127,9 +56,7 @@
 
 <!-- ADD TASK MODAL -->
 <div class="modal-backdrop" id="taskModal">
-
     <div class="modal">
-
         <div class="modal-heading">
             <div>
                 <p class="eyebrow">NEW ITEM</p>
@@ -142,7 +69,6 @@
         </div>
 
         <form id="addTaskForm" class="task-form">
-
             <label>
                 Task title
                 <input id="addTaskTitle" name="title" required maxlength="200"
@@ -156,7 +82,6 @@
             </label>
 
             <div class="form-grid">
-
                 <label>
                     Priority
                     <select id="addTaskPriority" name="priority">
@@ -170,23 +95,18 @@
                     Due date
                     <input id="addTaskDueDate" type="date" name="due_date">
                 </label>
-
             </div>
 
             <button class="button primary full-width" type="submit">
                 Create task
             </button>
-
         </form>
-
     </div>
 </div>
 
 <!-- EDIT TASK MODAL -->
 <div class="modal-backdrop" id="editTaskModal">
-
     <div class="modal">
-
         <div class="modal-heading">
             <div>
                 <p class="eyebrow">UPDATE ITEM</p>
@@ -214,7 +134,6 @@
             </label>
 
             <div class="form-grid">
-
                 <label>
                     Status
                     <select name="status" id="editTaskStatus">
@@ -232,7 +151,6 @@
                         <option value="high">High</option>
                     </select>
                 </label>
-
             </div>
 
             <label>
@@ -243,9 +161,7 @@
             <button class="button primary full-width" type="submit">
                 Save changes
             </button>
-
         </form>
-
     </div>
 </div>
 
@@ -253,6 +169,10 @@
 
 {% block extra_js %}
 <script>
+    const API_BASE = "{{ url_for('tasks.get_tasks') }}".replace(/\/$/, "");
+    const LOGIN_URL = "{{ url_for('login_page') }}";
+    let allTasks = [];
+
     function showPopupToast(message) {
         const region = document.getElementById("toastRegion");
         if (!region || !message) return;
@@ -263,17 +183,43 @@
         setTimeout(() => toast.remove(), 3500);
     }
 
-    function queueToast(message) {
-        try {
-            sessionStorage.setItem("taskflow-toast", message);
-        } catch (e) { }
+    function escapeHtml(str) {
+        if (!str) return "";
+        return String(str)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+
+    function isOverdue(task) {
+        if (!task.due_date || task.status === "completed") return false;
+        const today = new Date().toISOString().split("T")[0];
+        return task.due_date < today;
+    }
+
+    function formatStatusLabel(status) {
+        if (status === "in_progress") return "In Progress";
+        if (status === "completed") return "Completed";
+        return "Pending";
+    }
+
+    function formatPriorityLabel(priority) {
+        if (!priority) return "Medium";
+        return priority.charAt(0).toUpperCase() + priority.slice(1).toLowerCase();
     }
 
     async function requestJson(url, options = {}) {
         const res = await fetch(url, {
+            credentials: "same-origin",
             headers: { "Content-Type": "application/json", ...(options.headers || {}) },
             ...options
         });
+        if (res.status === 401) {
+            window.location.href = LOGIN_URL;
+            return null;
+        }
         if (res.status === 204) return null;
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -282,43 +228,188 @@
         return data;
     }
 
-    async function toggleTaskStatus(btn) {
-        const taskId = btn.dataset.id;
-        const nextStatus = btn.dataset.status === "completed" ? "pending" : "completed";
+    async function loadTasks() {
+        const taskListEl = document.getElementById("taskList");
         try {
-            await requestJson(`/api/tasks/${taskId}`, {
-                method: "PATCH",
-                body: JSON.stringify({ status: nextStatus })
-            });
-            queueToast(nextStatus === "completed" ? "Task marked as completed." : "Task reopened as pending.");
-            location.reload();
-        } catch (e) {
-            showPopupToast(e.message || "Could not update task");
+            const data = await requestJson(API_BASE);
+            if (!data) return;
+            allTasks = data.tasks || [];
+            renderTasks();
+        } catch (err) {
+            taskListEl.innerHTML = `<p class="empty-state">Failed to load tasks. Please refresh.</p>`;
+            showPopupToast(err.message || "Could not load tasks");
         }
     }
 
-    async function deleteTaskItem(btn) {
-        if (!confirm("Delete this task?")) return;
-        const taskId = btn.dataset.id;
-        try {
-            await requestJson(`/api/tasks/${taskId}`, { method: "DELETE" });
-            queueToast("Task deleted successfully.");
-            location.reload();
-        } catch (e) {
-            showPopupToast(e.message || "Could not delete task");
+    function renderTasks() {
+        const taskListEl = document.getElementById("taskList");
+        const noResultsEl = document.getElementById("noResults");
+
+        if (allTasks.length === 0) {
+            taskListEl.innerHTML = `<p class="empty-state">No tasks yet. Add your first task.</p>`;
+            noResultsEl?.classList.add("hidden");
+            return;
+        }
+
+        taskListEl.innerHTML = allTasks.map(task => {
+            const overdue = isOverdue(task);
+            const isCompleted = task.status === "completed";
+            const subtasks = task.subtasks || [];
+            const doneCount = subtasks.filter(s => s.is_done).length;
+            const totalCount = subtasks.length;
+            const percent = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
+
+            const searchText = `${task.title} ${task.description || ""} ${subtasks.map(s => s.title).join(" ")}`.toLowerCase();
+
+            const subtaskProgressHtml = totalCount > 0
+                ? `<div class="subtask-progress">
+                        <div class="subtask-progress-labels">
+                            <span>${doneCount} of ${totalCount} subtasks done</span>
+                            <strong>${percent}%</strong>
+                        </div>
+                        <div class="subtask-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
+                            <div class="subtask-progress-fill" style="width: ${percent}%"></div>
+                        </div>
+                   </div>`
+                : `<p class="subtask-empty">No subtasks yet.</p>`;
+
+            const subtaskListHtml = subtasks.map(sub => `
+                <div class="subtask-row ${sub.is_done ? "is-done" : ""}">
+                    <button class="subtask-check ${sub.is_done ? "checked" : ""}" type="button"
+                        data-action="toggle-subtask" data-task-id="${task.id}" data-subtask-id="${sub.id}"
+                        data-is-done="${sub.is_done}" aria-label="Toggle subtask">
+                        ${sub.is_done ? "✓" : ""}
+                    </button>
+                    <span class="subtask-title">${escapeHtml(sub.title)}</span>
+                    <button class="subtask-delete" type="button"
+                        data-action="delete-subtask" data-task-id="${task.id}" data-subtask-id="${sub.id}">
+                        Delete
+                    </button>
+                </div>
+            `).join("");
+
+            return `
+            <article class="task-row task-item"
+                data-status="${escapeHtml((task.status || "pending").toLowerCase())}"
+                data-priority="${escapeHtml((task.priority || "medium").toLowerCase())}"
+                data-overdue="${overdue ? "yes" : "no"}"
+                data-search="${escapeHtml(searchText)}">
+
+                <!-- COMPLETE TASK -->
+                <button type="button" class="task-check ${isCompleted ? "checked" : ""}"
+                    data-action="toggle-complete" data-task-id="${task.id}"
+                    title="Toggle completion">
+                    ${isCompleted ? "✓" : ""}
+                </button>
+
+                <div class="task-content">
+                    <div class="task-topline">
+                        <!-- TASK INFORMATION -->
+                        <div class="task-info">
+                            <strong>${escapeHtml(task.title)}</strong>
+                            <small>
+                                ${escapeHtml(task.description || "No description")}
+                                ${task.due_date ? ` · Due ${escapeHtml(task.due_date)}` : ""}
+                            </small>
+                        </div>
+
+                        <div class="task-controls">
+                            <!-- OVERDUE STATUS -->
+                            ${overdue ? `<span class="status overdue">Overdue</span>` : ""}
+
+                            <!-- PRIORITY -->
+                            <span class="priority ${escapeHtml((task.priority || "medium").toLowerCase())}">
+                                ${formatPriorityLabel(task.priority)}
+                            </span>
+
+                            <!-- TASK STATUS -->
+                            <span class="status ${escapeHtml((task.status || "pending").toLowerCase().replace("_", "-"))}">
+                                ${formatStatusLabel(task.status)}
+                            </span>
+
+                            <!-- EDIT TASK -->
+                            <button type="button" class="icon-button edit-task-button" title="Edit task"
+                                aria-label="Edit task" data-action="edit-task" data-task-id="${task.id}">
+                                ✎
+                            </button>
+
+                            <!-- DELETE TASK -->
+                            <button type="button" class="delete-button" title="Delete task"
+                                aria-label="Delete task" data-action="delete-task" data-task-id="${task.id}">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                    fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                    stroke-linejoin="round">
+                                    <path d="M3 6h18"></path>
+                                    <path d="M8 6V4h8v2"></path>
+                                    <path d="M19 6l-1 14H6L5 6"></path>
+                                    <path d="M10 11v6"></path>
+                                    <path d="M14 11v6"></path>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- SUBTASK PROGRESS BAR -->
+                    ${subtaskProgressHtml}
+
+                    <!-- SUBTASK LIST -->
+                    <div class="subtask-list">
+                        ${subtaskListHtml}
+                    </div>
+
+                    <!-- ADD SUBTASK FORM -->
+                    <form class="subtask-add-form" data-task-id="${task.id}">
+                        <label class="sr-only" for="subtask-title-${task.id}">New subtask for ${escapeHtml(task.title)}</label>
+                        <input id="subtask-title-${task.id}" type="text" maxlength="150" placeholder="Add a subtask..." required>
+                        <button class="subtask-add-button" type="submit">＋ Add subtask</button>
+                    </form>
+                </div>
+            </article>`;
+        }).join("");
+
+        applyTaskFilters();
+    }
+
+    function applyTaskFilters() {
+        const searchInput = document.getElementById("taskSearch");
+        const statusFilter = document.getElementById("statusFilter");
+        const priorityFilter = document.getElementById("priorityFilter");
+        const dueFilter = document.getElementById("dueFilter");
+        const taskItems = document.querySelectorAll(".task-item");
+        const noResults = document.getElementById("noResults");
+
+        const query = (searchInput?.value || "").toLowerCase().trim();
+        const status = (statusFilter?.value || "").toLowerCase();
+        const priority = (priorityFilter?.value || "").toLowerCase();
+        const due = (dueFilter?.value || "").toLowerCase();
+
+        let visibleCount = 0;
+
+        taskItems.forEach(function (item) {
+            const itemSearch = item.dataset.search || "";
+            const itemStatus = (item.dataset.status || "").toLowerCase();
+            const itemPriority = (item.dataset.priority || "").toLowerCase();
+            const itemOverdue = (item.dataset.overdue || "no").toLowerCase();
+
+            const matchesSearch = !query || itemSearch.includes(query);
+            const matchesStatus = !status || itemStatus === status;
+            const matchesPriority = !priority || itemPriority === priority;
+            const matchesDue =
+                !due ||
+                (due === "overdue" && itemOverdue === "yes") ||
+                (due === "upcoming" && itemOverdue === "no");
+
+            const isVisible = matchesSearch && matchesStatus && matchesPriority && matchesDue;
+            item.classList.toggle("hidden", !isVisible);
+            if (isVisible) visibleCount++;
+        });
+
+        if (noResults) {
+            noResults.classList.toggle("hidden", visibleCount !== 0 || taskItems.length === 0);
         }
     }
 
     document.addEventListener("DOMContentLoaded", function () {
-        // 0. SHOW PENDING TOAST AFTER RELOAD
-        try {
-            const msg = sessionStorage.getItem("taskflow-toast");
-            if (msg) {
-                sessionStorage.removeItem("taskflow-toast");
-                showPopupToast(msg);
-            }
-        } catch (e) { }
-
         // ENSURE DARK MODE TOGGLE WORKS RELIABLY
         const themeToggle = document.getElementById("themeToggle");
         if (themeToggle && !themeToggle.dataset.bound) {
@@ -341,7 +432,10 @@
         const closeTaskModal = document.getElementById("closeTaskModal");
         const addTaskForm = document.getElementById("addTaskForm");
 
-        openTaskModal?.addEventListener("click", () => taskModal?.classList.add("open"));
+        openTaskModal?.addEventListener("click", () => {
+            addTaskForm?.reset();
+            taskModal?.classList.add("open");
+        });
         closeTaskModal?.addEventListener("click", () => taskModal?.classList.remove("open"));
         taskModal?.addEventListener("click", (e) => {
             if (e.target === taskModal) taskModal.classList.remove("open");
@@ -350,7 +444,7 @@
         addTaskForm?.addEventListener("submit", async function (e) {
             e.preventDefault();
             try {
-                await requestJson("/api/tasks", {
+                const data = await requestJson(API_BASE, {
                     method: "POST",
                     body: JSON.stringify({
                         title: document.getElementById("addTaskTitle").value.trim(),
@@ -359,8 +453,13 @@
                         due_date: document.getElementById("addTaskDueDate").value || null
                     })
                 });
-                queueToast("Task created successfully.");
-                location.reload();
+                if (data?.task) {
+                    allTasks.push(data.task);
+                    renderTasks();
+                }
+                addTaskForm.reset();
+                taskModal?.classList.remove("open");
+                showPopupToast("Task created successfully.");
             } catch (err) {
                 showPopupToast(err.message || "Could not create task");
             }
@@ -371,18 +470,6 @@
         const closeEditTaskModal = document.getElementById("closeEditTaskModal");
         const editTaskForm = document.getElementById("editTaskForm");
 
-        document.querySelectorAll(".edit-task-button").forEach(function (button) {
-            button.addEventListener("click", function () {
-                document.getElementById("editTaskId").value = this.dataset.id;
-                document.getElementById("editTaskTitle").value = this.dataset.title || "";
-                document.getElementById("editTaskDescription").value = this.dataset.description || "";
-                document.getElementById("editTaskStatus").value = this.dataset.status || "pending";
-                document.getElementById("editTaskPriority").value = this.dataset.priority || "medium";
-                document.getElementById("editTaskDueDate").value = this.dataset.dueDate || "";
-                editTaskModal?.classList.add("open");
-            });
-        });
-
         closeEditTaskModal?.addEventListener("click", () => editTaskModal?.classList.remove("open"));
         editTaskModal?.addEventListener("click", (e) => {
             if (e.target === editTaskModal) editTaskModal.classList.remove("open");
@@ -390,9 +477,9 @@
 
         editTaskForm?.addEventListener("submit", async function (e) {
             e.preventDefault();
-            const taskId = document.getElementById("editTaskId").value;
+            const taskId = Number(document.getElementById("editTaskId").value);
             try {
-                await requestJson(`/api/tasks/${taskId}`, {
+                const data = await requestJson(`${API_BASE}/${taskId}`, {
                     method: "PATCH",
                     body: JSON.stringify({
                         title: document.getElementById("editTaskTitle").value.trim(),
@@ -402,10 +489,117 @@
                         due_date: document.getElementById("editTaskDueDate").value || null
                     })
                 });
-                queueToast("Task updated successfully.");
-                location.reload();
+                if (data?.task) {
+                    allTasks = allTasks.map(t => t.id === taskId ? data.task : t);
+                    renderTasks();
+                }
+                editTaskModal?.classList.remove("open");
+                showPopupToast("Task updated successfully.");
             } catch (err) {
                 showPopupToast(err.message || "Could not update task");
+            }
+        });
+
+        // 3. TASK & SUBTASK ACTIONS (EVENT DELEGATION)
+        const taskListEl = document.getElementById("taskList");
+
+        taskListEl?.addEventListener("click", async function (e) {
+            const btn = e.target.closest("[data-action]");
+            if (!btn) return;
+
+            const action = btn.dataset.action;
+            const taskId = Number(btn.dataset.taskId);
+            const task = allTasks.find(t => t.id === taskId);
+            if (!task) return;
+
+            if (action === "toggle-complete") {
+                const nextStatus = task.status === "completed" ? "pending" : "completed";
+                try {
+                    const data = await requestJson(`${API_BASE}/${taskId}`, {
+                        method: "PATCH",
+                        body: JSON.stringify({ status: nextStatus })
+                    });
+                    if (data?.task) {
+                        allTasks = allTasks.map(t => t.id === taskId ? data.task : t);
+                        renderTasks();
+                    }
+                    showPopupToast(nextStatus === "completed" ? "Task marked as completed." : "Task reopened as pending.");
+                } catch (err) {
+                    showPopupToast(err.message || "Could not update task");
+                }
+            } else if (action === "edit-task") {
+                document.getElementById("editTaskId").value = task.id;
+                document.getElementById("editTaskTitle").value = task.title || "";
+                document.getElementById("editTaskDescription").value = task.description || "";
+                document.getElementById("editTaskStatus").value = task.status || "pending";
+                document.getElementById("editTaskPriority").value = task.priority || "medium";
+                document.getElementById("editTaskDueDate").value = task.due_date || "";
+                editTaskModal?.classList.add("open");
+            } else if (action === "delete-task") {
+                if (!confirm("Delete this task and its subtasks?")) return;
+                try {
+                    await requestJson(`${API_BASE}/${taskId}`, { method: "DELETE" });
+                    allTasks = allTasks.filter(t => t.id !== taskId);
+                    renderTasks();
+                    showPopupToast("Task deleted successfully.");
+                } catch (err) {
+                    showPopupToast(err.message || "Could not delete task");
+                }
+            } else if (action === "toggle-subtask") {
+                const subtaskId = Number(btn.dataset.subtaskId);
+                const currentDone = btn.dataset.isDone === "true";
+                try {
+                    const data = await requestJson(`${API_BASE}/${taskId}/subtasks/${subtaskId}`, {
+                        method: "PATCH",
+                        body: JSON.stringify({ is_done: !currentDone })
+                    });
+                    if (data?.subtask && task.subtasks) {
+                        task.subtasks = task.subtasks.map(s => s.id === subtaskId ? data.subtask : s);
+                        renderTasks();
+                    }
+                } catch (err) {
+                    showPopupToast(err.message || "Could not update subtask");
+                }
+            } else if (action === "delete-subtask") {
+                if (!confirm("Delete this subtask?")) return;
+                const subtaskId = Number(btn.dataset.subtaskId);
+                try {
+                    await requestJson(`${API_BASE}/${taskId}/subtasks/${subtaskId}`, { method: "DELETE" });
+                    if (task.subtasks) {
+                        task.subtasks = task.subtasks.filter(s => s.id !== subtaskId);
+                        renderTasks();
+                    }
+                    showPopupToast("Subtask deleted.");
+                } catch (err) {
+                    showPopupToast(err.message || "Could not delete subtask");
+                }
+            }
+        });
+
+        taskListEl?.addEventListener("submit", async function (e) {
+            const form = e.target.closest(".subtask-add-form");
+            if (!form) return;
+            e.preventDefault();
+
+            const taskId = Number(form.dataset.taskId);
+            const input = form.querySelector("input");
+            const title = input?.value.trim();
+            if (!title) return;
+
+            try {
+                const data = await requestJson(`${API_BASE}/${taskId}/subtasks`, {
+                    method: "POST",
+                    body: JSON.stringify({ title })
+                });
+                const task = allTasks.find(t => t.id === taskId);
+                if (task && data?.subtask) {
+                    task.subtasks = task.subtasks || [];
+                    task.subtasks.push(data.subtask);
+                    renderTasks();
+                }
+                showPopupToast("Subtask added.");
+            } catch (err) {
+                showPopupToast(err.message || "Could not add subtask");
             }
         });
 
@@ -416,50 +610,14 @@
             }
         });
 
-        // 3. SEARCH AND FILTERS
-        const searchInput = document.getElementById("taskSearch");
-        const statusFilter = document.getElementById("statusFilter");
-        const priorityFilter = document.getElementById("priorityFilter");
-        const dueFilter = document.getElementById("dueFilter");
-        const taskItems = document.querySelectorAll(".task-item");
-        const noResults = document.getElementById("noResults");
+        // 4. SEARCH AND FILTERS
+        document.getElementById("taskSearch")?.addEventListener("input", applyTaskFilters);
+        document.getElementById("statusFilter")?.addEventListener("change", applyTaskFilters);
+        document.getElementById("priorityFilter")?.addEventListener("change", applyTaskFilters);
+        document.getElementById("dueFilter")?.addEventListener("change", applyTaskFilters);
 
-        function applyTaskFilters() {
-            const query = (searchInput?.value || "").toLowerCase().trim();
-            const status = (statusFilter?.value || "").toLowerCase();
-            const priority = (priorityFilter?.value || "").toLowerCase();
-            const due = (dueFilter?.value || "").toLowerCase();
-
-            let visibleCount = 0;
-
-            taskItems.forEach(function (item) {
-                const itemSearch = item.dataset.search || "";
-                const itemStatus = (item.dataset.status || "").toLowerCase();
-                const itemPriority = (item.dataset.priority || "").toLowerCase();
-                const itemOverdue = (item.dataset.overdue || "no").toLowerCase();
-
-                const matchesSearch = !query || itemSearch.includes(query);
-                const matchesStatus = !status || itemStatus === status;
-                const matchesPriority = !priority || itemPriority === priority;
-                const matchesDue =
-                    !due ||
-                    (due === "overdue" && itemOverdue === "yes") ||
-                    (due === "upcoming" && itemOverdue === "no");
-
-                const isVisible = matchesSearch && matchesStatus && matchesPriority && matchesDue;
-                item.classList.toggle("hidden", !isVisible);
-                if (isVisible) visibleCount++;
-            });
-
-            if (noResults) {
-                noResults.classList.toggle("hidden", visibleCount !== 0 || taskItems.length === 0);
-            }
-        }
-
-        searchInput?.addEventListener("input", applyTaskFilters);
-        statusFilter?.addEventListener("change", applyTaskFilters);
-        priorityFilter?.addEventListener("change", applyTaskFilters);
-        dueFilter?.addEventListener("change", applyTaskFilters);
+        // 5. INITIAL LOAD FROM MYSQL API
+        loadTasks();
     });
 </script>
 {% endblock %}
